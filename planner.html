@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEXUS Money Clarity</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        cyber: {
+                            dark: '#0F172A', // Slate 900 main bg
+                            card: '#1E293B', // Slate 800 card bg
+                            blue: '#3B82F6', // Electric Blue
+                            purple: '#A855F7', // Cyber Purple
+                            green: '#10B981', // Matrix Green
+                            red: '#EF4444',   // Alert Red
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'], // Untuk data/angka
+                    },
+                    boxShadow: {
+                        'neon-blue': '0 0 10px rgba(59, 130, 246, 0.5)',
+                        'neon-purple': '0 0 10px rgba(168, 85, 247, 0.5)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0F172A; /* Cyber Dark */
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.15) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(168, 85, 247, 0.15) 0px, transparent 50%);
+            background-attachment: fixed;
+            color: #E2E8F0;
+            font-family: 'Inter', sans-serif;
+        }
+        /* Glassmorphism Effect */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7); /* Semi-transparent slate 800 */
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .tech-border {
+            position: relative;
+        }
+        .tech-border::after {
+            content: '';
+            position: absolute;
+            bottom: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.5), transparent);
+        }
+        /* Hides scrollbar but allows scrolling */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;  /* IE and Edge */
+            scrollbar-width: none;  /* Firefox */
+        }
+    </style>
+</head>
+<body class="max-w-md mx-auto min-h-screen relative overflow-hidden">
+
+    <div class="p-6 flex justify-between items-center tech-border z-10 relative">
+        <div>
+            <h1 class="text-xl font-bold tracking-wider bg-clip-text text-transparent bg-gradient-to-r from-cyber-blue to-cyber-purple">
+                NEXUS <span class="text-xs font-mono text-cyber-blue">V.2.1</span>
+            </h1>
+            <p class="text-xs text-slate-400 font-mono" id="currentDate">System Ready.</p>
+        </div>
+        <div class="w-10 h-10 rounded-full glass-panel flex items-center justify-center shadow-neon-blue">
+            <i class="fa-solid fa-robot text-cyber-blue"></i>
+        </div>
+    </div>
+
+    <main class="p-6 space-y-6 pb-32 relative z-10">
+        
+        <div class="glass-panel rounded-2xl p-6 text-center relative overflow-hidden group">
+             <div class="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/circuit-board.png')]"></div>
+
+            <p class="text-sm text-slate-400 mb-2 font-mono uppercase tracking-widest">Available Liquidity</p>
+            <h2 class="text-4xl font-bold font-mono text-white mb-6 tracking-tight drop-shadow-[0_0_15px_rgba(59,130,246,0.6)] transition-all group-hover:scale-105" id="totalBalance">
+                Rp 0
+            </h2>
+
+            <div class="h-48 relative flex justify-center items-center mb-4">
+                <canvas id="overviewChart"></canvas>
+                 <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span class="text-xs text-slate-500 font-mono">FLOW STATUS</span>
+                    <span id="flowStatusText" class="font-bold text-cyber-green font-mono">STABLE</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 border-t border-slate-700/50 pt-4 relative z-10">
+                <div class="text-left p-3 glass-panel rounded-xl border-l-2 border-cyber-green">
+                    <div class="flex items-center gap-2 text-cyber-green mb-1 text-xs font-mono">
+                        <i class="fa-solid fa-arrow-trend-up"></i> INFLOW
+                    </div>
+                    <p class="font-bold font-mono text-lg" id="totalIncome">Rp 0</p>
+                </div>
+                <div class="text-left p-3 glass-panel rounded-xl border-l-2 border-cyber-red">
+                    <div class="flex items-center gap-2 text-cyber-red mb-1 text-xs font-mono">
+                        <i class="fa-solid fa-arrow-trend-down"></i> OUTFLOW
+                    </div>
+                    <p class="font-bold font-mono text-lg" id="totalExpense">Rp 0</p>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="flex justify-between items-center mb-4 tech-border pb-2">
+                <h3 class="font-bold text-lg tracking-wide"><i class="fa-solid fa-list-ul mr-2 text-cyber-purple"></i>Activity Logs</h3>
+                <button onclick="clearData()" class="text-xs text-slate-500 hover:text-cyber-red transition font-mono">[PURGE DATA]</button>
+            </div>
+            
+            <div id="historyList" class="space-y-3 max-h-[300px] overflow-y-auto no-scrollbar pr-1">
+                <div class="text-center text-slate-500 font-mono text-sm py-8 opacity-50">
+                    // NO DATA STREAMS DETECTED //
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-30">
+        <button onclick="toggleModal(true)" class="bg-gradient-to-r from-cyber-blue to-cyber-purple text-white w-16 h-16 rounded-full flex items-center justify-center text-2xl shadow-neon-purple hover:scale-110 transition-transform active:scale-95">
+            <i class="fa-solid fa-plus"></i>
+        </button>
+    </div>
+    
+    <div class="fixed bottom-0 left-0 right-0 h-20 glass-panel border-t border-slate-700/50 z-20 max-w-md mx-auto"></div>
+
+
+    <div id="inputModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-end sm:items-center justify-center transition-all duration-300 opacity-0">
+        <div class="glass-panel w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 relative transform translate-y-full transition-transform duration-300 modal-content border-t-2 border-cyber-blue">
+            
+            <div class="flex justify-between items-center mb-6">
+                 <h3 class="font-bold text-xl tracking-wide bg-clip-text text-transparent bg-gradient-to-r from-cyber-blue to-cyber-green">
+                    <i class="fa-solid fa-terminal mr-2"></i>NEW ENTRY
+                </h3>
+                <button onclick="toggleModal(false)" class="text-slate-400 hover:text-white text-xl">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form id="transactionForm" class="space-y-5">
+                <div class="space-y-1">
+                    <label class="text-xs text-cyber-blue font-mono ml-1">TRANSACTION TYPE</label>
+                    <div class="grid grid-cols-2 gap-3 p-1 bg-slate-900/50 rounded-xl">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="type" value="expense" class="peer hidden" checked>
+                            <div class="text-center py-3 rounded-xl text-slate-400 peer-checked:bg-cyber-red/20 peer-checked:text-cyber-red peer-checked:border-cyber-red border border-transparent transition-all font-bold">
+                                <i class="fa-solid fa-arrow-trend-down mr-1"></i> OUTFLOW
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="type" value="income" class="peer hidden">
+                            <div class="text-center py-3 rounded-xl text-slate-400 peer-checked:bg-cyber-green/20 peer-checked:text-cyber-green peer-checked:border-cyber-green border border-transparent transition-all font-bold">
+                                <i class="fa-solid fa-arrow-trend-up mr-1"></i> INFLOW
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="space-y-1">
+                     <label class="text-xs text-cyber-blue font-mono ml-1">DESCRIPTION</label>
+                    <div class="relative flex items-center">
+                         <i class="fa-solid fa-pen absolute left-4 text-slate-500"></i>
+                        <input type="text" id="desc" placeholder="e.g., Server maintenance ID:404" class="w-full bg-slate-900/80 border border-slate-700 text-white pl-12 pr-4 py-4 rounded-xl focus:outline-none focus:border-cyber-blue focus:shadow-neon-blue transition-all font-mono text-sm" required>
+                    </div>
+                </div>
+                
+                <div class="space-y-1">
+                     <label class="text-xs text-cyber-blue font-mono ml-1">VALUE (IDR)</label>
+                    <div class="relative flex items-center">
+                        <span class="absolute left-4 text-slate-300 font-bold font-mono">Rp</span>
+                        <input type="number" id="amount" placeholder="0" class="w-full bg-slate-900/80 border border-slate-700 text-white pl-12 pr-4 py-4 rounded-xl focus:outline-none focus:border-cyber-purple focus:shadow-neon-purple transition-all font-mono text-xl font-bold" required>
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full bg-gradient-to-r from-cyber-blue to-cyber-purple text-white font-bold py-4 rounded-xl text-lg shadow-neon-blue hover:shadow-neon-purple transition-all active:scale-95 tracking-wider">
+                    <i class="fa-solid fa-check-double mr-2"></i> EXECUTE
+                </button>
+            </form>
+        </div>
+    </div>
+
+
+    <script>
+        // --- SYSTEM INIT ---
+        document.getElementById('currentDate').innerText = `System Date: ${new Date().toLocaleDateString('id-ID', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}`;
+
+        // --- STATE MANAGEMENT ---
+        let transactions = JSON.parse(localStorage.getItem('nexus_transactions')) || [];
+        let chartInstance = null;
+
+        // --- DOM ELEMENTS ---
+        const balanceEl = document.getElementById('totalBalance');
+        const incomeEl = document.getElementById('totalIncome');
+        const expenseEl = document.getElementById('totalExpense');
+        const listEl = document.getElementById('historyList');
+        const form = document.getElementById('transactionForm');
+        const modal = document.getElementById('inputModal');
+        const modalContent = modal.querySelector('.modal-content');
+        const flowStatusText = document.getElementById('flowStatusText');
+
+        // --- UTILITIES ---
+        const formatRupiah = (number) => {
+            return new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: 'IDR',
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0
+            }).format(number).replace('Rp', 'Rp ');
+        }
+
+        // --- MODAL CONTROLS ---
+        function toggleModal(show) {
+            if (show) {
+                modal.classList.remove('hidden');
+                setTimeout(() => {
+                    modal.classList.remove('opacity-0');
+                    modalContent.classList.remove('translate-y-full');
+                }, 10);
+                 document.getElementById('amount').focus();
+            } else {
+                modal.classList.add('opacity-0');
+                modalContent.classList.add('translate-y-full');
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                }, 300);
+            }
+        }
+
+        // --- CORE LOGIC ---
+        function updateUI() {
+            // 1. Calculate Totals
+            const income = transactions
+                .filter(t => t.type === 'income')
+                .reduce((acc, t) => acc + t.amount, 0);
+
+            const expense = transactions
+                .filter(t => t.type === 'expense')
+                .reduce((acc, t) => acc + t.amount, 0);
+
+            const total = income - expense;
+
+            // 2. Update Display text
+            balanceEl.innerText = formatRupiah(total);
+            incomeEl.innerText = formatRupiah(income);
+            expenseEl.innerText = formatRupiah(expense);
+
+            // Update Flow Status Text
+            if (total < 0) {
+                 flowStatusText.innerText = "CRITICAL";
+                 flowStatusText.className = "font-bold text-cyber-red font-mono";
+            } else if (income > 0 && expense > income * 0.8) {
+                 flowStatusText.innerText = "WARNING";
+                 flowStatusText.className = "font-bold text-yellow-500 font-mono";
+            } else {
+                 flowStatusText.innerText = "STABLE";
+                 flowStatusText.className = "font-bold text-cyber-green font-mono";
+            }
+
+            // 3. Render Transaction List
+            listEl.innerHTML = '';
+            if(transactions.length === 0) {
+                listEl.innerHTML = `<div class="text-center text-slate-500 font-mono text-sm py-8 opacity-50 animate-pulse">// NO DATA STREAMS DETECTED //</div>`;
+            }
+
+            transactions.slice().reverse().forEach(transaction => {
+                const item = document.createElement('div');
+                // Glassmorphism list item styled
+                item.className = 'glass-panel p-4 rounded-xl flex justify-between items-center border-l-4 ' + (transaction.type === 'income' ? 'border-cyber-green' : 'border-cyber-red');
+                
+                const sign = transaction.type === 'income' ? '+' : '-';
+                const colorClass = transaction.type === 'income' ? 'text-cyber-green' : 'text-cyber-red';
+                const icon = transaction.type === 'income' ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down';
+
+                item.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <div class="w-8 h-8 bg-slate-900/50 rounded-lg flex items-center justify-center ${colorClass}">
+                            <i class="fa-solid ${icon} text-sm"></i>
+                        </div>
+                        <div class="truncate">
+                            <p class="font-bold text-sm text-slate-200 truncate">${transaction.desc}</p>
+                            <p class="text-[10px] text-slate-500 font-mono">${new Date(transaction.id).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
+                        </div>
+                    </div>
+                    <div class="text-right flex-shrink-0 ml-2">
+                        <p class="font-bold font-mono ${colorClass}">${sign} ${formatRupiah(transaction.amount)}</p>
+                        <button onclick="removeTransaction(${transaction.id})" class="text-[10px] text-slate-600 hover:text-cyber-red transition mt-1 uppercase font-mono"><i class="fa-solid fa-trash-can mr-1"></i>Purge</button>
+                    </div>
+                `;
+                listEl.appendChild(item);
+            });
+
+            // 4. Save to LocalStorage
+            localStorage.setItem('nexus_transactions', JSON.stringify(transactions));
+
+            // 5. Update Chart
+            updateChart(income, expense);
+        }
+
+        // --- CHART.JS INTEGRATION ---
+        function initChart() {
+            const ctx = document.getElementById('overviewChart').getContext('2d');
+            chartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Inflow', 'Outflow'],
+                    datasets: [{
+                        data: [0, 0], // Initial data
+                        backgroundColor: [
+                            'rgba(16, 185, 129, 0.8)', // Cyber Green
+                            'rgba(239, 68, 68, 0.8)'   // Cyber Red
+                        ],
+                        borderColor: [
+                            '#10B981',
+                            '#EF4444'
+                        ],
+                        borderWidth: 2,
+                        hoverOffset: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '75%', // Makes the donut thinner
+                    plugins: {
+                        legend: {
+                            display: false // Hide default legend
+                        },
+                         tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                            titleFont: { family: 'Inter' },
+                            bodyFont: { family: 'JetBrains Mono' },
+                            borderColor: 'rgba(59, 130, 246, 0.5)',
+                            borderWidth: 1,
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed !== null) {
+                                        label += formatRupiah(context.parsed);
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateChart(income, expense) {
+            if (!chartInstance) return;
+            
+            // If no data, show a placeholder grey circle
+            if (income === 0 && expense === 0) {
+                 chartInstance.data.datasets[0].data = [1];
+                 chartInstance.data.datasets[0].backgroundColor = ['rgba(71, 85, 105, 0.3)']; // Slate 600 transparent
+                 chartInstance.data.datasets[0].borderColor = ['#334155'];
+            } else {
+                 chartInstance.data.datasets[0].data = [income, expense];
+                 chartInstance.data.datasets[0].backgroundColor = ['rgba(16, 185, 129, 0.8)', 'rgba(239, 68, 68, 0.8)'];
+                 chartInstance.data.datasets[0].borderColor = ['#10B981', '#EF4444'];
+            }
+            chartInstance.update();
+        }
+
+
+        // --- EVENT HANDLERS ---
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const desc = document.getElementById('desc').value;
+            const amount = +document.getElementById('amount').value;
+            const type = document.querySelector('input[name="type"]:checked').value;
+
+            if(desc.trim() === '' || amount <= 0) return;
+
+            const transaction = {
+                id: Date.now(),
+                desc,
+                amount,
+                type
+            };
+
+            transactions.push(transaction);
+            updateUI();
+            form.reset();
+            toggleModal(false);
+        });
+
+        function removeTransaction(id) {
+            if(confirm('Confirm deletion of data entry?')) {
+                 transactions = transactions.filter(t => t.id !== id);
+                 updateUI();
+            }
+        }
+
+        function clearData() {
+            if(confirm('WARNING: EXECUTE FULL SYSTEM PURGE? All data will be lost irrecoverably.')) {
+                transactions = [];
+                updateUI();
+            }
+        }
+
+        // --- INITIALIZE ---
+        initChart();
+        updateUI();
+    </script>
+</body>
+</html>

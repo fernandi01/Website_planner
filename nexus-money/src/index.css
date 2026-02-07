@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  /* Mendaftarkan Warna Cyber Kita */
+  --color-cyber-dark: #0f172a;
+  --color-cyber-card: #1e293b;
+  --color-cyber-blue: #3b82f6;
+  --color-cyber-purple: #a855f7;
+  --color-cyber-green: #10b981;
+  --color-cyber-red: #ef4444;
+
+  /* Mendaftarkan Font */
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  /* Mendaftarkan Shadow Neon */
+  --shadow-neon-blue: 0 0 10px rgba(59, 130, 246, 0.5);
+  --shadow-neon-purple: 0 0 10px rgba(168, 85, 247, 0.5);
+}
+
+/* Custom CSS Dasar */
+body {
+  background-color: var(--color-cyber-dark);
+  background-image: radial-gradient(
+      at 0% 0%,
+      rgba(59, 130, 246, 0.15) 0px,
+      transparent 50%
+    ),
+    radial-gradient(at 100% 100%, rgba(168, 85, 247, 0.15) 0px, transparent 50%);
+  background-attachment: fixed;
+  color: #e2e8f0;
+  font-family: var(--font-sans);
+}
+
+.glass-panel {
+  background: rgba(30, 41, 59, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tech-border {
+  position: relative;
+}
+.tech-border::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(59, 130, 246, 0.5),
+    transparent
+  );
+}
