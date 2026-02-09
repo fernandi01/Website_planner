@@ -4,7 +4,11 @@ import { supabase } from "../supabaseClient"; // <-- Naik satu folder
 import TransactionList from "./TransactionList"; // <-- Sesama folder components
 import { walletService } from "../services/walletService";
 import WalletCard from "../components/WalletCard";
-import Stats from "./stats"; // <-- Tamu Baru Kita
+import DebtCard from "./DebtCard"; // <--- DebtCard Komponen
+import BillWidget from "./BillWidget"; // <--- Import BillWidget
+import GoalWidget from "./GoalWidget"; // <--- Import GoalWidget
+import Stats from "./Stats"; // <-- Tamu Baru Kita
+import Header from "./Header"; // <-- Header Komponen
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
 // --- KONFIGURASI KATEGORI (Kita pindahkan ke sini karena Form butuh ini) ---
@@ -59,6 +63,7 @@ const Dashboard = ({ session }) => {
   const [editingId, setEditingId] = useState(null);
   const [showProfile, setShowProfile] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [goalsUpdateTrigger, setGoalsUpdateTrigger] = useState(0);
   // State untuk Dropdown Jenis Pengeluaran
   // Default string kosong "" supaya user dipaksa milih
   // STATE BARU: BUDGET LIMITER
@@ -71,9 +76,147 @@ const Dashboard = ({ session }) => {
   const [showWalletModal, setShowWalletModal] = useState(false); // Buat popup tambah/edit dompet
   // --- STATE NAVIGASI ---
   const [activeTab, setActiveTab] = useState("home"); // Pilihannya: 'home' atau 'stats'
+  // --- HELPER: SORTING STABIL ---
+  const processWallets = (data) => {
+    return data.sort((a, b) => {
+      // Aturan 1: Dompet Utama (is_main) WAJIB paling kiri
+      if (a.is_main) return -1;
+      if (b.is_main) return 1;
+
+      // Aturan 2: Urutkan berdasarkan Tanggal Dibuat (Lama -> Baru)
+      // Ini kuncinya biar gak lompat saat saldo berubah
+      return new Date(a.created_at) - new Date(b.created_at);
+    });
+  };
+
+  const fetchAndSortWallets = async () => {
+    try {
+      const data = await walletService.getWallets();
+      const sorted = processWallets(data); // Pakai helper sorting
+      setWallets(sorted);
+
+      // Hitung Total Kekayaan
+      const total = sorted.reduce((acc, curr) => acc + (curr.balance || 0), 0);
+      setTotalWealth(total);
+
+      // Set default selected wallet jika belum ada
+      if (sorted.length > 0 && selectedWalletId === "") {
+        setSelectedWalletId(sorted[0].id);
+      }
+      return sorted;
+    } catch (error) {
+      console.error("Gagal load wallet:", error);
+      return [];
+    }
+  };
+
+  // 2. FUNGSI REFRESH DATA (AKAN DIPAKAI OLEH BILL WIDGET)
+  const refreshData = () => {
+    fetchAndSortWallets(); // Refresh Dompet (Saldo berkurang)
+    getTransactions(); // Refresh Transaksi (Muncul di list)
+    getBudget(); // Refresh Budget
+    setGoalsUpdateTrigger((prev) => prev + 1);
+  };
+
+  // --- STATE BARU: CHART HISTORY & DRILL-DOWN ---
+  const [chartDate, setChartDate] = useState(new Date()); // Default: Hari ini
+  const [detailCategory, setDetailCategory] = useState(null); // Kategori yg diklik
+  const [showDetailModal, setShowDetailModal] = useState(false); // Popup detail
+
+  // --- LOGIKA INTELEJEN KEUANGAN (DENGAN MESIN WAKTU) ---
+
+  // 1. Tentukan Bulan & Tahun yang sedang dilihat di Chart
+  const viewMonth = chartDate.getMonth();
+  const viewYear = chartDate.getFullYear();
+  const viewLabel = new Intl.DateTimeFormat("id-ID", {
+    month: "long",
+    year: "numeric",
+  })
+    .format(chartDate)
+    .toUpperCase();
+
+  // 2. Filter Transaksi Berdasarkan Bulan Pilihan (View)
+  const viewTransactions = transactions.filter((t) => {
+    const tDate = new Date(t.created_at);
+    return tDate.getMonth() === viewMonth && tDate.getFullYear() === viewYear;
+  });
+
+  // 3. Hitung Pengeluaran Real (Spending)
+  const realExpense = viewTransactions
+    .filter((t) => {
+      const isExpense = t.type === "expense";
+      const isNotTransfer = t.type !== "transfer" && t.category !== "pindah";
+      const isNotTitipan = t.category !== "titipan";
+      return isExpense && isNotTransfer && isNotTitipan;
+    })
+    .reduce((acc, t) => acc + t.amount, 0);
+
+  // 4. Hitung Pemasukan
+  const monthlyIncome = viewTransactions
+    .filter((t) => t.type === "income")
+    .reduce((acc, t) => acc + t.amount, 0);
+
+  // 5. Hitung Sisa & Burn Rate (Disini tempat deklarasinya!)
+  const isCurrentMonth =
+    viewMonth === now.getMonth() && viewYear === now.getFullYear();
+
+  const monthlySavings = monthlyIncome - realExpense;
+
+  const currentDay = now.getDate();
+  const burnRate =
+    isCurrentMonth && currentDay > 0 ? realExpense / currentDay : 0;
+
+  // 6. Siapkan Data Kategori (CategoryTotals & Map) - WAJIB ADA SEBELUM CHART
+  const categoryTotals = viewTransactions
+    .filter((t) => {
+      // Filter yang sama persis agar Pie Chart tidak menampilkan 'Pindah Saldo'
+      const isExpense = t.type === "expense";
+      const isNotTransfer = t.type !== "transfer" && t.category !== "pindah";
+      const isNotTitipan = t.category !== "titipan";
+      return isExpense && isNotTransfer && isNotTitipan;
+    })
+    .reduce((acc, t) => {
+      const catId = t.category || "lainnya";
+      if (!acc[catId]) acc[catId] = 0;
+      acc[catId] += t.amount;
+      return acc;
+    }, {});
+
+  const categoryMap = ALL_CATS.reduce((acc, cat) => {
+    acc[cat.id] = cat;
+    return acc;
+  }, {});
+
+  // 7. Buat Data Chart Akhir
+  const chartData = Object.keys(categoryTotals)
+    .map((catId) => {
+      const config = categoryMap[catId] || {
+        label: "Lainnya",
+        color: "#64748b",
+        icon: "❓",
+      };
+      return {
+        name: config.label,
+        value: categoryTotals[catId],
+        color: config.color,
+        id: catId,
+        icon: config.icon,
+      };
+    })
+    .sort((a, b) => b.value - a.value);
+
+  // ✅ TAMBAHKAN INI AGAR TOMBOL PANAH BERFUNGSI
+  const changeMonth = (direction) => {
+    const newDate = new Date(chartDate);
+    newDate.setMonth(newDate.getMonth() + direction);
+    setChartDate(newDate);
+  };
+
   // State Ganti Password
   const [newPassword, setNewPassword] = useState("");
   const [msg, setMsg] = useState(null);
+  const [limitHistory, setLimitHistory] = useState(5); // Batasi History cuma 5 biji di awal
+  const [isFullScreenMode, setIsFullScreenMode] = useState(false); // Mode Layar Penuh
 
   const userName =
     session.user.user_metadata.full_name || session.user.email.split("@")[0];
@@ -127,9 +270,9 @@ const Dashboard = ({ session }) => {
 
       // Refresh Data Dompet di Layar
       const updatedWallets = await walletService.getWallets();
-      setWallets(updatedWallets);
+      setWallets(processWallets(updatedWallets));
       setTotalWealth(
-        updatedWallets.reduce((acc, curr) => acc + (curr.balance || 0), 0)
+        updatedWallets.reduce((acc, curr) => acc + (curr.balance || 0), 0),
       );
 
       setShowCalibrateModal(false); // Tutup popup
@@ -154,36 +297,29 @@ const Dashboard = ({ session }) => {
   };
 
   // --- LOGIKA BARU: PAKAI WALLET SERVICE ---
+  // --- USE EFFECT UTAMA (VERSI BERSIH) ---
   useEffect(() => {
-    const fetchData = async () => {
-      // 1. Ambil Data Dompet & Hitung Total
-      try {
-        const walletData = await walletService.getWallets();
-        setWallets(walletData);
-
-        // Hitung Total Kekayaan (Cash + Bank + Ewallet)
-        const total = walletData.reduce(
-          (acc, curr) => acc + (curr.balance || 0),
-          0
-        );
-        setTotalWealth(total);
-
-        // Set default wallet untuk dropdown transaksi jika belum dipilih
-        if (walletData.length > 0 && selectedWalletId === "") {
-          setSelectedWalletId(walletData[0].id);
-        }
-      } catch (error) {
-        console.error("Error loading wallets:", error);
-      }
-
-      // 2. Ambil Data Lainnya
-      getTransactions();
-      getBudget();
-    };
-
-    fetchData();
+    // Cukup panggil refreshData() karena isinya sudah mencakup semuanya
+    refreshData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // --- [PATCH BARU] AUTO-FIX PILIHAN DOMPET ---
+  // Mencegah error saat dompet aktif dihapus & bikin baru
+  useEffect(() => {
+    if (wallets.length > 0) {
+      // Cek apakah dompet yang dipilih sekarang masih ada di daftar?
+      const isSelectedValid = wallets.find((w) => w.id === selectedWalletId);
+
+      // Jika TIDAK valid (misal baru dihapus), paksa pilih dompet pertama yg ada
+      if (!isSelectedValid) {
+        setSelectedWalletId(wallets[0].id);
+      }
+    } else {
+      // Jika semua dompet habis, kosongkan pilihan
+      setSelectedWalletId("");
+    }
+  }, [wallets, selectedWalletId]);
 
   const openNewModal = () => {
     setDesc("");
@@ -249,9 +385,9 @@ const Dashboard = ({ session }) => {
 
       // Update Saldo Dompet Otomatis
       const updatedWallets = await walletService.getWallets();
-      setWallets(updatedWallets);
+      setWallets(processWallets(updatedWallets));
       setTotalWealth(
-        updatedWallets.reduce((acc, curr) => acc + (curr.balance || 0), 0)
+        updatedWallets.reduce((acc, curr) => acc + (curr.balance || 0), 0),
       );
 
       setShowModal(false);
@@ -262,22 +398,66 @@ const Dashboard = ({ session }) => {
     }
   };
 
+  // --- FUNGSI HAPUS YANG BARU (DENGAN REFUND OTOMATIS) ---
+  // --- FUNGSI HAPUS CERDAS (AUTO-SYNC GOALS) ---
+  // --- FUNGSI HAPUS CERDAS (VERSI FINAL - FIX CONFIRM & ALERT) ---
   const deleteTransaction = async (id) => {
-    if (confirm("Yakin hapus data ini?")) {
-      const { error } = await supabase
+    // 1. Konfirmasi User (KEMBALIKAN BARIS INI)
+    if (
+      !confirm(
+        "Yakin hapus? Saldo dompet akan kembali, dan progress Goals akan dikurangi.",
+      )
+    )
+      return;
+    setLoading(true);
+
+    try {
+      // A. AMBIL DATA TRANSAKSI DULU (Sebelum dihapus)
+      const { data: t, error: fetchError } = await supabase
+        .from("transactions")
+        .select("*")
+        .eq("id", id)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      // B. CEK APAKAH INI TRANSAKSI TABUNGAN?
+      if (t.description.startsWith("Tabungan: ")) {
+        const goalName = t.description.replace("Tabungan: ", "");
+
+        const { data: goal } = await supabase
+          .from("goals")
+          .select("*")
+          .eq("name", goalName)
+          .single();
+
+        if (goal) {
+          const newAmount = Math.max(0, goal.current_amount - t.amount);
+
+          await supabase
+            .from("goals")
+            .update({ current_amount: newAmount })
+            .eq("id", goal.id);
+
+          console.log(`✅ Progress Goal '${goalName}' telah dikurangi.`);
+        }
+      }
+
+      // C. BARU HAPUS TRANSAKSINYA
+      const { error: deleteError } = await supabase
         .from("transactions")
         .delete()
         .eq("id", id);
-      if (!error) {
-        setTransactions(transactions.filter((t) => t.id !== id));
-        setShowModal(false);
 
-        const updatedWallets = await walletService.getWallets();
-        setWallets(updatedWallets);
-        setTotalWealth(
-          updatedWallets.reduce((acc, curr) => acc + (curr.balance || 0), 0)
-        );
-      }
+      if (deleteError) throw deleteError;
+
+      // D. REFRESH SEMUA (HAPUS ALERT DI SINI)
+      refreshData();
+      // alert("..."); <--- SUDAH SAYA HAPUS BIAR TIDAK BERISIK
+    } catch (err) {
+      alert("Gagal hapus: " + err.message);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -297,92 +477,9 @@ const Dashboard = ({ session }) => {
     await supabase.auth.signOut();
   };
 
-  // --- LOGIKA BARU: REAL EXPENSE (HANYA BULAN INI) ---
-  const realExpense = transactions
-    .filter((t) => {
-      // 1. Ambil tanggal transaksi
-      const tDate = new Date(t.created_at);
-
-      // 2. Cek syarat waktu (Bulan & Tahun harus sama dengan SEKARANG)
-      const isSameMonth = tDate.getMonth() === currentMonth;
-      const isSameYear = tDate.getFullYear() === currentYear;
-
-      // 3. Cek syarat kategori (Bukan Mutasi/Titipan)
-      const isExpense = t.type === "expense";
-      const isRealSpending = !NON_BUDGET_CATS.some(
-        (cat) => cat.id === t.category
-      );
-
-      // 4. Lolos sensor?
-      return isExpense && isRealSpending && isSameMonth && isSameYear;
-    })
-    .reduce((acc, t) => acc + t.amount, 0);
-
-  // --- FASE 2: FINANCIAL HEALTH CALCULATION ---
-  // A. Pemasukan Bulan Ini (Gaji/Freelance di bulan berjalan)
-  const monthlyIncome = transactions
-    .filter((t) => {
-      const tDate = new Date(t.created_at);
-      const isSameMonth = tDate.getMonth() === currentMonth;
-      const isSameYear = tDate.getFullYear() === currentYear;
-      return t.type === "income" && isSameMonth && isSameYear;
-    })
-    .reduce((acc, t) => acc + t.amount, 0);
-
-  // B. Sisa Uang Bulan Ini (Cashflow)
-  // Positif = Nabung, Negatif = Makan Tabungan
-  const monthlySavings = monthlyIncome - realExpense;
-
-  // C. Burn Rate (Kecepatan Boros per Hari)
-  // Contoh: Habis 1 juta dalam 10 hari = 100rb/hari
-  const currentDay = now.getDate(); // Tanggal hari ini (1-31)
-  const burnRate = currentDay > 0 ? realExpense / currentDay : 0;
-
   // Prediksi Akhir Bulan (Opsional: Kalau terus begini, habis berapa?)
   const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
   const projectedExpense = burnRate * daysInMonth;
-
-  // --- FASE 3: CHART DATA (PENGELUARAN PER KATEGORI BULAN INI) ---
-
-  // 1. Siapkan Map Kategori biar gampang ambil Label & Warna
-  const categoryMap = ALL_CATS.reduce((acc, cat) => {
-    acc[cat.id] = cat;
-    return acc;
-  }, {});
-
-  // 2. Filter & Grouping Data
-  const categoryTotals = transactions
-    .filter((t) => {
-      const tDate = new Date(t.created_at);
-      const isSameMonth = tDate.getMonth() === currentMonth;
-      const isSameYear = tDate.getFullYear() === currentYear;
-      const isExpense = t.type === "expense";
-      // Opsional: Kecualikan Mutasi/Pindah Saldo agar grafik murni "Jajan"
-      const isRealSpending = !NON_BUDGET_CATS.some((c) => c.id === t.category);
-
-      return isExpense && isSameMonth && isSameYear && isRealSpending;
-    })
-    .reduce((acc, t) => {
-      const catId = t.category || "lainnya";
-      if (!acc[catId]) acc[catId] = 0;
-      acc[catId] += t.amount;
-      return acc;
-    }, {});
-
-  // 3. Convert ke Format Recharts & Urutkan dari yang Terbesar
-  const chartData = Object.keys(categoryTotals)
-    .map((catId) => {
-      const config = categoryMap[catId] || {
-        label: "Lainnya",
-        color: "#64748b",
-      };
-      return {
-        name: config.label,
-        value: categoryTotals[catId],
-        color: config.color,
-      };
-    })
-    .sort((a, b) => b.value - a.value); // Yang paling boros di atas
 
   const formatRupiah = (num) =>
     new Intl.NumberFormat("id-ID", {
@@ -398,31 +495,15 @@ const Dashboard = ({ session }) => {
       <div className="fixed -top-40 -left-40 w-96 h-96 bg-cyber-blue rounded-full blur-[120px] opacity-20 pointer-events-none z-0 mix-blend-screen animate-pulse"></div>
       {/* Lampu Ungu Kanan Bawah */}
       <div className="fixed top-1/2 -right-40 w-96 h-96 bg-cyber-purple rounded-full blur-[140px] opacity-20 pointer-events-none z-0 mix-blend-screen"></div>
-      {/* HEADER */}
-      <div className="p-6 flex justify-between items-center tech-border z-20 bg-[#0F172A]/80 backdrop-blur-md sticky top-0 border-b border-white/5 shadow-2xl">
-        <div>
-          <p className="text-[10px] text-slate-400 font-mono mb-1">
-            WELCOME BACK,
-          </p>
-          <h1 className="text-xl font-bold tracking-wider text-white uppercase">
-            {userName} <span className="text-cyber-blue">.</span>
-          </h1>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setShowProfile(true)}
-            className="text-[10px] border border-slate-700 text-cyber-blue px-3 py-1.5 rounded hover:bg-cyber-blue/20 hover:border-cyber-blue transition font-mono tracking-wider"
-          >
-            SECURITY
-          </button>
-          <button
-            onClick={handleLogout}
-            className="text-[10px] border border-slate-700 text-red-500 px-3 py-1.5 rounded hover:bg-red-900/20 hover:border-red-500 transition font-mono tracking-wider"
-          >
-            EXIT
-          </button>
-        </div>
-      </div>
+      {/* HEADER BARU (GAMIFIED VERSION) */}
+      {!isFullScreenMode && (
+        <Header
+          userName={userName}
+          transactions={transactions}
+          onSecurityClick={() => setShowProfile(true)}
+          onLogoutClick={handleLogout}
+        />
+      )}
 
       <main className="p-6 space-y-6 relative z-10">
         {/* ================= TAB 1: HOME ================= */}
@@ -461,7 +542,7 @@ const Dashboard = ({ session }) => {
                           await walletService.deleteWallet(wallet.id);
                           // Refresh setelah hapus
                           const updated = await walletService.getWallets();
-                          setWallets(updated);
+                          setWallets(processWallets(updated));
                         } catch (err) {
                           // 👇 INI BAGIAN TERJEMAHANNYA 👇
                           if (
@@ -469,7 +550,7 @@ const Dashboard = ({ session }) => {
                             err.message.includes("violates")
                           ) {
                             alert(
-                              "⚠️ TIDAK BISA DIHAPUS!\n\nDompet ini masih mencatat riwayat transaksi. Hapus dulu semua transaksi yang menggunakan dompet ini."
+                              "⚠️ TIDAK BISA DIHAPUS!\n\nDompet ini masih mencatat riwayat transaksi. Hapus dulu semua transaksi yang menggunakan dompet ini.",
                             );
                           } else {
                             alert("Gagal hapus: " + err.message);
@@ -495,33 +576,62 @@ const Dashboard = ({ session }) => {
             </div>
             {/* --- END SECTION --- */}
 
-            {/* CHART CARD */}
-            {/* CHART CARD: KOMPOSISI PENGELUARAN (VERSI BARU) */}
-            <div className="glass-panel rounded-2xl p-6 text-center shadow-neon-blue relative overflow-hidden">
+            <BillWidget
+              wallets={wallets}
+              onUpdate={refreshData}
+              setFullScreenMode={setIsFullScreenMode}
+            />
+
+            <GoalWidget
+              wallets={wallets}
+              onUpdate={refreshData}
+              updateTrigger={goalsUpdateTrigger}
+            />
+
+            <DebtCard />
+
+            {/* CHART CARD: KOMPOSISI PENGELUARAN (INTERAKTIF MOBILE) */}
+            <div className="glass-panel rounded-2xl p-6 text-center shadow-neon-blue relative overflow-hidden transition-all hover:shadow-[0_0_30px_rgba(59,130,246,0.15)]">
               <div className="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-32 bg-cyber-blue/10 rounded-full blur-3xl"></div>
 
-              {/* Judul Baru: Dinamis Sesuai Bulan */}
-              <p className="text-[10px] text-slate-400 mb-1 font-mono uppercase tracking-widest relative z-10">
-                KOMPOSISI PENGELUARAN (
-                {now.toLocaleString("id-ID", { month: "short" }).toUpperCase()})
-              </p>
+              {/* HEADER: NAVIGASI BULAN (MESIN WAKTU) */}
+              <div className="relative z-10 mb-4 flex items-center justify-between bg-slate-900/50 rounded-full p-1 border border-white/5">
+                <button
+                  onClick={() => changeMonth(-1)}
+                  className="w-10 h-10 flex items-center justify-center rounded-full active:bg-white/20 text-slate-400 active:text-white transition"
+                >
+                  ◀
+                </button>
+                <div className="text-[10px] text-slate-300 font-mono font-bold tracking-widest uppercase">
+                  {viewLabel}
+                </div>
+                <button
+                  onClick={() => changeMonth(1)}
+                  disabled={isCurrentMonth} // Gak bisa lihat masa depan
+                  className="w-10 h-10 flex items-center justify-center rounded-full active:bg-white/20 text-slate-400 active:text-white transition disabled:opacity-30"
+                >
+                  ▶
+                </button>
+              </div>
 
-              {/* Angka Tengah: Total Pengeluaran Bulan Ini (Bukan Saldo Lagi) */}
-              <h2 className="text-3xl font-bold font-mono text-white mb-6 drop-shadow-lg relative z-10">
+              {/* TOTAL ANGKA */}
+              <h2 className="text-3xl font-bold font-mono text-white mb-2 drop-shadow-lg relative z-10">
                 {formatRupiah(realExpense)}
               </h2>
+              <p className="text-[9px] text-slate-500 font-mono mb-4 flex items-center justify-center gap-1 animate-pulse">
+                <span>👆</span> TAP KATEGORI UNTUK DETAIL
+              </p>
 
+              {/* PIE CHART AREA */}
               <div className="h-48 w-full flex justify-center items-center relative z-10">
-                {/* Cek: Kalau Belum Ada Jajan Bulan Ini */}
                 {chartData.length === 0 ? (
                   <div className="flex flex-col items-center justify-center opacity-50">
                     <span className="text-4xl mb-2">😴</span>
                     <span className="text-xs text-slate-500 font-mono">
-                      BELUM ADA DATA BULAN INI
+                      DATA KOSONG
                     </span>
                   </div>
                 ) : (
-                  /* Kalau Ada Data: Tampilkan Pie Chart */
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -533,6 +643,10 @@ const Dashboard = ({ session }) => {
                         paddingAngle={5}
                         dataKey="value"
                         stroke="none"
+                        onClick={(data) => {
+                          setDetailCategory(data);
+                          setShowDetailModal(true);
+                        }}
                       >
                         {chartData.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={entry.color} />
@@ -540,13 +654,19 @@ const Dashboard = ({ session }) => {
                       </Pie>
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: "#0f172a",
-                          borderColor: "#334155",
-                          borderRadius: "10px",
-                          fontSize: "12px",
-                          color: "#fff",
+                          backgroundColor: "rgba(15, 23, 42, 0.8)",
+                          backdropFilter: "blur(8px)",
+                          borderColor: "rgba(255, 255, 255, 0.1)",
+                          borderRadius: "12px",
+                          padding: "12px",
+                          boxShadow: "0 4px 20px rgba(0,0,0,0.5)",
                         }}
-                        itemStyle={{ color: "#fff" }}
+                        itemStyle={{
+                          color: "#fff",
+                          fontWeight: "bold",
+                          fontSize: "12px",
+                          fontFamily: "monospace",
+                        }} // Teks Putih
                         formatter={(value) => formatRupiah(value)}
                       />
                     </PieChart>
@@ -554,25 +674,29 @@ const Dashboard = ({ session }) => {
                 )}
               </div>
 
-              {/* Legend Baru: Menampilkan Top 3 Kategori Terboros */}
+              {/* LEGEND BUTTONS (THUMB FRIENDLY) */}
               <div className="flex flex-wrap justify-center gap-2 mt-6 w-full relative z-10">
                 {chartData.length > 0 &&
                   chartData.map((d, i) => (
-                    <div
+                    <button
                       key={i}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/50 border border-slate-700/50"
+                      onClick={() => {
+                        setDetailCategory(d);
+                        setShowDetailModal(true);
+                      }}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800/50 border border-slate-700/50 active:bg-slate-700 active:border-cyber-blue transition-all active:scale-95 group"
                     >
                       <div
-                        className="w-2 h-2 rounded-full"
+                        className="w-2 h-2 rounded-full shadow-[0_0_5px_currentColor]"
                         style={{ backgroundColor: d.color }}
                       ></div>
-                      <span className="text-[10px] font-mono text-slate-300">
+                      <span className="text-[10px] font-mono text-slate-300 group-active:text-white">
                         {d.name}
                       </span>
                       <span className="text-[10px] font-bold text-white ml-1">
                         {Math.round((d.value / realExpense) * 100)}%
                       </span>
-                    </div>
+                    </button>
                   ))}
               </div>
             </div>
@@ -611,14 +735,14 @@ const Dashboard = ({ session }) => {
                         (realExpense / budgetLimit) * 100 > 100
                           ? "text-red-500 animate-pulse"
                           : (realExpense / budgetLimit) * 100 > 75
-                          ? "text-yellow-400"
-                          : "text-cyber-blue"
+                            ? "text-yellow-400"
+                            : "text-cyber-blue"
                       }`}
                     >
                       {budgetLimit > 0
                         ? Math.min(
                             Math.round((realExpense / budgetLimit) * 100),
-                            999
+                            999,
                           )
                         : 0}
                       %
@@ -653,8 +777,8 @@ const Dashboard = ({ session }) => {
                       (realExpense / budgetLimit) * 100 > 90
                         ? "bg-red-500 shadow-[0_0_15px_#ef4444]"
                         : (realExpense / budgetLimit) * 100 > 60
-                        ? "bg-yellow-400 shadow-[0_0_10px_#facc15]"
-                        : "bg-cyber-blue shadow-[0_0_10px_#3b82f6]"
+                          ? "bg-yellow-400 shadow-[0_0_10px_#facc15]"
+                          : "bg-cyber-blue shadow-[0_0_10px_#3b82f6]"
                     }`}
                     style={{
                       width: `${
@@ -673,10 +797,10 @@ const Dashboard = ({ session }) => {
                   {budgetLimit === 0
                     ? "⚠️ SET LIMIT DULU BIAR GAK BONCOS!"
                     : realExpense > budgetLimit
-                    ? "🚨 DARURAT! REM BLONG! STOP JAJAN!"
-                    : (realExpense / budgetLimit) * 100 > 75
-                    ? "⚠️ WARNING: DOMPET MULAI TIPIS..."
-                    : "✅ STATUS AMAN. LANJUTKAN KOMANDAN."}
+                      ? "🚨 DARURAT! REM BLONG! STOP JAJAN!"
+                      : (realExpense / budgetLimit) * 100 > 75
+                        ? "⚠️ WARNING: DOMPET MULAI TIPIS..."
+                        : "✅ STATUS AMAN. LANJUTKAN KOMANDAN."}
                 </p>
               </div>
 
@@ -760,18 +884,39 @@ const Dashboard = ({ session }) => {
             </div>
 
             {/* LOADING & LIST */}
+            {/* --- FITUR 5: TRANSAKSI (DIBATASI & TOMBOL LIHAT SEMUA) --- */}
             <div className="space-y-3">
-              {loading && (
-                <div className="text-center py-10 font-mono text-xs text-cyber-blue animate-pulse border border-dashed border-cyber-blue/30 rounded-xl">
-                  SCANNING DATABASE...
-                </div>
-              )}
+              <div className="flex justify-between items-end px-1">
+                <h3 className="text-[10px] text-slate-400 font-mono uppercase tracking-widest">
+                  RIWAYAT TERAKHIR
+                </h3>
+
+                {/* 👇 INI DIA! Kita pakai setLimitHistory di sini */}
+                <button
+                  onClick={() => setLimitHistory(limitHistory === 5 ? 100 : 5)}
+                  className="text-[10px] text-cyber-blue hover:text-white transition"
+                >
+                  {/* 👇 Kita pakai limitHistory di sini untuk cek kondisi */}
+                  {limitHistory === 5 ? "LIHAT SEMUA ➜" : "TUTUP ✕"}
+                </button>
+              </div>
+
               {!loading && (
                 <TransactionList
-                  transactions={transactions}
+                  transactions={transactions.slice(0, limitHistory)}
                   onDelete={deleteTransaction}
                   onEdit={openEditModal}
                 />
+              )}
+
+              {/* Tombol Tambahan (Opsional) */}
+              {transactions.length > 5 && limitHistory === 5 && (
+                <button
+                  onClick={() => setLimitHistory(100)}
+                  className="w-full py-3 text-xs text-slate-500 bg-slate-900/50 rounded-xl hover:bg-slate-800 transition border border-dashed border-slate-800"
+                >
+                  TAMPILKAN LEBIH BANYAK...
+                </button>
               )}
             </div>
           </div>
@@ -783,49 +928,51 @@ const Dashboard = ({ session }) => {
 
       {/* FAB ADD BUTTON */}
       {/* ================= NAVIGATION BAR (DOCK) ================= */}
-      <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 w-[90%] max-w-sm z-40">
-        <div className="glass-panel rounded-full p-2 flex justify-between items-center shadow-2xl border border-white/10 backdrop-blur-xl bg-black/60">
-          {/* 1. TOMBOL HOME */}
-          <button
-            onClick={() => setActiveTab("home")}
-            className={`flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-300 ${
-              activeTab === "home"
-                ? "text-cyber-blue bg-white/5 shadow-[inset_0_0_10px_rgba(59,130,246,0.1)]"
-                : "text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            <span className="text-xl mb-0.5">🏠</span>
-            <span className="text-[8px] font-mono font-bold tracking-widest uppercase">
-              Home
-            </span>
-          </button>
-
-          {/* 2. TOMBOL TAMBAH (Floating di Tengah) */}
-          <div className="relative -top-6">
+      {!isFullScreenMode && (
+        <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 w-[90%] max-w-sm z-40">
+          <div className="glass-panel rounded-full p-2 flex justify-between items-center shadow-2xl border border-white/10 backdrop-blur-xl bg-black/60">
+            {/* 1. TOMBOL HOME */}
             <button
-              onClick={openNewModal}
-              className="bg-gradient-to-r from-blue-600 to-purple-600 w-16 h-16 rounded-full flex items-center justify-center text-3xl text-white shadow-[0_0_20px_rgba(59,130,246,0.5)] border-4 border-[#0F172A] hover:scale-110 transition-transform active:scale-95"
+              onClick={() => setActiveTab("home")}
+              className={`flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-300 ${
+                activeTab === "home"
+                  ? "text-cyber-blue bg-white/5 shadow-[inset_0_0_10px_rgba(59,130,246,0.1)]"
+                  : "text-slate-500 hover:text-slate-300"
+              }`}
             >
-              +
+              <span className="text-xl mb-0.5">🏠</span>
+              <span className="text-[8px] font-mono font-bold tracking-widest uppercase">
+                Home
+              </span>
+            </button>
+
+            {/* 2. TOMBOL TAMBAH (Floating di Tengah) */}
+            <div className="relative -top-6">
+              <button
+                onClick={openNewModal}
+                className="bg-gradient-to-r from-blue-600 to-purple-600 w-16 h-16 rounded-full flex items-center justify-center text-3xl text-white shadow-[0_0_20px_rgba(59,130,246,0.5)] border-4 border-[#0F172A] hover:scale-110 transition-transform active:scale-95"
+              >
+                +
+              </button>
+            </div>
+
+            {/* 3. TOMBOL STATS */}
+            <button
+              onClick={() => setActiveTab("stats")}
+              className={`flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-300 ${
+                activeTab === "stats"
+                  ? "text-purple-500 bg-white/5 shadow-[inset_0_0_10px_rgba(168,85,247,0.1)]"
+                  : "text-slate-500 hover:text-slate-300"
+              }`}
+            >
+              <span className="text-xl mb-0.5">📊</span>
+              <span className="text-[8px] font-mono font-bold tracking-widest uppercase">
+                Stats
+              </span>
             </button>
           </div>
-
-          {/* 3. TOMBOL STATS */}
-          <button
-            onClick={() => setActiveTab("stats")}
-            className={`flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-300 ${
-              activeTab === "stats"
-                ? "text-purple-500 bg-white/5 shadow-[inset_0_0_10px_rgba(168,85,247,0.1)]"
-                : "text-slate-500 hover:text-slate-300"
-            }`}
-          >
-            <span className="text-xl mb-0.5">📊</span>
-            <span className="text-[8px] font-mono font-bold tracking-widest uppercase">
-              Stats
-            </span>
-          </button>
         </div>
-      </div>
+      )}
 
       {/* MODAL INPUT & SECURITY */}
       {/* (Bagian Modal Input dan Modal Security ini sama persis dengan yang lama) */}
@@ -902,14 +1049,20 @@ const Dashboard = ({ session }) => {
                         : "💳"}
                     </div>
                     <select
-                      value={selectedWalletId}
-                      onChange={(e) => setSelectedWalletId(e.target.value)}
+                      // 1. Pastikan value dibaca sebagai String agar cocok dengan HTML
+                      value={selectedWalletId ? String(selectedWalletId) : ""}
+                      // 2. Saat dipilih, ubah paksa jadi ANGKA (parseInt)
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setSelectedWalletId(val);
+                      }}
                       className="w-full bg-slate-900/50 backdrop-blur-md border border-slate-700 text-white pl-12 pr-10 py-4 rounded-xl font-mono text-sm appearance-none focus:outline-none focus:border-cyber-blue focus:ring-1 focus:ring-cyber-blue transition-all shadow-lg hover:border-slate-500 cursor-pointer"
                     >
                       {wallets.map((wallet) => (
                         <option
                           key={wallet.id}
-                          value={wallet.id}
+                          // 3. Pastikan value opsi juga dibaca String
+                          value={String(wallet.id)}
                           className="bg-slate-900 text-slate-300 py-2"
                         >
                           {wallet.name} — Rp{" "}
@@ -1228,7 +1381,7 @@ const Dashboard = ({ session }) => {
 
                   // Refresh Data Dompet
                   const updatedWallets = await walletService.getWallets();
-                  setWallets(updatedWallets);
+                  setWallets(processWallets(updatedWallets));
 
                   // Refresh Transaksi (biar dropdown update juga)
                   getTransactions();
@@ -1357,6 +1510,93 @@ const Dashboard = ({ session }) => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* MODAL DETAIL KATEGORI (DRILL-DOWN MOBILE) */}
+      {showDetailModal && detailCategory && (
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-sm z-[70] flex items-end justify-center sm:items-center p-0 sm:p-4 animate-in fade-in duration-200">
+          <div className="glass-panel w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl border-t sm:border border-cyber-blue/30 shadow-2xl flex flex-col max-h-[85vh] sm:max-h-[80vh] slide-in-from-bottom-10 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-300">
+            {/* DRAG HANDLE (Hiasan Mobile) */}
+            <div className="w-full flex justify-center pt-3 pb-1 sm:hidden">
+              <div className="w-12 h-1.5 bg-slate-700 rounded-full"></div>
+            </div>
+
+            {/* HEADER MODAL */}
+            <div className="p-5 border-b border-white/10 bg-slate-900/50 flex justify-between items-start">
+              <div>
+                <p className="text-[9px] text-slate-400 font-mono uppercase tracking-widest mb-1">
+                  INSPEKSI: {viewLabel}
+                </p>
+                <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                  <span className="text-2xl">{detailCategory.icon}</span>
+                  {detailCategory.name}
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowDetailModal(false)}
+                className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* TOTAL SPEND */}
+            <div className="p-6 text-center bg-gradient-to-b from-slate-800/50 to-transparent">
+              <span className="text-[10px] text-slate-400 font-mono uppercase">
+                TOTAL TERBUANG
+              </span>
+              <div className="text-3xl font-bold font-mono text-white mt-1 drop-shadow-[0_0_10px_rgba(255,255,255,0.2)]">
+                {formatRupiah(detailCategory.value)}
+              </div>
+            </div>
+
+            {/* DAFTAR DOSA (SCROLLABLE) */}
+            <div className="overflow-y-auto p-4 space-y-2 flex-1 custom-scrollbar pb-10">
+              {viewTransactions
+                .filter((t) => (t.category || "lainnya") === detailCategory.id)
+                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+                .map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex justify-between items-center p-3 rounded-xl bg-slate-900/60 border border-slate-800 active:border-cyber-blue transition"
+                  >
+                    <div className="flex flex-col">
+                      <span className="text-xs font-bold text-slate-200">
+                        {t.description}
+                      </span>
+                      <span className="text-[9px] text-slate-500 font-mono">
+                        {new Date(t.created_at).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <span className="text-sm font-bold font-mono text-red-400">
+                      -{formatRupiah(t.amount)}
+                    </span>
+                  </div>
+                ))}
+              {viewTransactions.filter(
+                (t) => (t.category || "lainnya") === detailCategory.id,
+              ).length === 0 && (
+                <div className="text-center py-8 text-slate-500 text-xs font-mono">
+                  Data tidak ditemukan.
+                </div>
+              )}
+            </div>
+
+            {/* FOOTER (TOMBOL TUTUP BESAR) */}
+            <div className="p-4 border-t border-white/5 bg-slate-900/80 backdrop-blur-md pb-8 sm:pb-4">
+              <button
+                onClick={() => setShowDetailModal(false)}
+                className="w-full py-4 bg-slate-800 rounded-xl text-xs font-bold text-slate-300 active:bg-slate-700 transition shadow-lg"
+              >
+                TUTUP LAPORAN
+              </button>
+            </div>
           </div>
         </div>
       )}

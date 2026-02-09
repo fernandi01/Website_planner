@@ -1,33 +1,6 @@
 // src/components/TransactionList.jsx
 import React from "react";
 
-// --- 1. FUNGSI IKON (BURGER, MOBIL, DLL) ---
-const getCategoryIcon = (category, type) => {
-  if (type === "transfer" || category === "pindah") return "⇆";
-  if (type === "income") return "💰";
-
-  switch (category) {
-    case "makanan":
-      return "🍔";
-    case "transport":
-      return "🚗";
-    case "belanja":
-      return "🛍️";
-    case "tagihan":
-      return "💡";
-    case "game":
-      return "🎮";
-    case "kesehatan":
-      return "🏥";
-    case "ibadah":
-      return "🙏";
-    case "pendidikan":
-      return "🎓";
-    default:
-      return "🔥";
-  }
-};
-
 const formatRupiah = (number) => {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -36,12 +9,18 @@ const formatRupiah = (number) => {
   }).format(number);
 };
 
-const TransactionList = ({ transactions, onDelete, onEdit }) => {
+// Menerima props 'getCategoryConfig' untuk membaca ikon dari database
+const TransactionList = ({
+  transactions,
+  onDelete,
+  onEdit,
+  getCategoryConfig,
+}) => {
   if (transactions.length === 0) {
     return (
       <div className="text-center text-slate-500 py-10 glass-panel rounded-xl border border-slate-800/50">
         <p className="text-4xl mb-2">🍃</p>
-        <p className="font-mono text-xs">Belum ada transaksi bulan ini.</p>
+        <p className="font-mono text-xs">Belum ada transaksi di periode ini.</p>
       </div>
     );
   }
@@ -49,9 +28,15 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
   return (
     <div className="space-y-3 pb-20">
       {transactions.map((t) => {
-        // LOGIKA WARNA & TIPE
+        // 1. LOGIKA TAMPILAN
         const isTransfer = t.type === "transfer" || t.category === "pindah";
         const isIncome = t.type === "income";
+
+        // 2. AMBIL CONFIG (IKON & WARNA) DARI DATABASE
+        // Jika fungsi tidak ada, pakai default
+        const config = getCategoryConfig
+          ? getCategoryConfig(t.category)
+          : { icon: "❓", label: t.category || "Lainnya", color: "#64748b" };
 
         let colorClass = "";
         let bgClass = "";
@@ -74,15 +59,25 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
         return (
           <div
             key={t.id}
-            onClick={() => onEdit(t)} // Klik kartu untuk Edit
+            onClick={() => onEdit(t)}
             className="group flex justify-between items-center bg-slate-900/40 p-3 rounded-2xl border border-slate-800 hover:border-slate-600 hover:bg-slate-800/60 transition cursor-pointer relative overflow-hidden active:scale-[0.98]"
           >
             {/* KIRI: Ikon & Info */}
             <div className="flex items-center gap-4">
+              {/* IKON DARI DATABASE */}
               <div
                 className={`w-12 h-12 rounded-full flex items-center justify-center text-xl shadow-lg border ${bgClass}`}
+                style={
+                  !isTransfer && !isIncome
+                    ? {
+                        borderColor: `${config.color}40`,
+                        color: config.color,
+                        backgroundColor: `${config.color}10`,
+                      }
+                    : {}
+                }
               >
-                {getCategoryIcon(t.category, isTransfer ? "transfer" : t.type)}
+                {isTransfer ? "⇆" : isIncome ? "💰" : config.icon}
               </div>
 
               <div>
@@ -93,7 +88,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                   <span
                     className={`text-[10px] px-1.5 py-0.5 rounded border uppercase ${isTransfer ? "bg-blue-900/30 text-blue-400 border-blue-500/30" : "bg-slate-800 text-slate-500 border-slate-700"}`}
                   >
-                    {isTransfer ? "MUTASI" : t.category || "UMUM"}
+                    {isTransfer ? "MUTASI" : config.label}
                   </span>
                   <span className="text-[9px] text-slate-500 font-mono">
                     {new Date(t.created_at).toLocaleDateString("id-ID", {
@@ -107,7 +102,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
               </div>
             </div>
 
-            {/* KANAN: Nominal & Tombol Hapus */}
+            {/* KANAN: Nominal & Hapus */}
             <div className="flex flex-col items-end gap-1">
               <p
                 className={`font-bold font-mono text-sm tracking-wide ${colorClass}`}
@@ -115,10 +110,9 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                 {sign} {formatRupiah(t.amount)}
               </p>
 
-              {/* 🔥 TOMBOL HAPUS KITA KEMBALIKAN (TAPI MINIMALIS) 🔥 */}
               <button
                 onClick={(e) => {
-                  e.stopPropagation(); // Agar tidak membuka modal edit saat klik hapus
+                  e.stopPropagation();
                   onDelete(t.id);
                 }}
                 className="text-[9px] font-bold text-slate-600 bg-slate-800/50 px-2 py-0.5 rounded border border-transparent hover:border-red-500 hover:text-red-500 hover:bg-red-500/10 transition"

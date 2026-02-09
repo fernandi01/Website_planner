@@ -163,40 +163,41 @@ const DebtCard = () => {
   // TAMPILAN JIKA KOSONG (Empty State)
   if (!loading && debts.length === 0 && !showForm) {
     return (
-      <div className="mb-6 animate-in fade-in zoom-in duration-300">
-        {renderHeader()}
-
-        <div className="glass-panel p-6 rounded-2xl border border-dashed border-slate-700/50 flex flex-col items-center justify-center text-center">
-          <div className="text-4xl mb-2 grayscale opacity-50">
-            {activeTab === "unpaid" ? "🤷‍♂️" : "📜"}
+      <div className="glass-panel p-6 rounded-2xl border border-dashed border-slate-700/50">
+        <div className="mb-6 animate-in fade-in zoom-in duration-300">
+          {renderHeader()}
+          <div className="flex flex-col items-center justify-center text-center">
+            <div className="text-4xl mb-2 grayscale opacity-50">
+              {activeTab === "unpaid" ? "🤷‍♂️" : "📜"}
+            </div>
+            <p className="text-xs text-slate-500 font-mono mb-4">
+              {activeTab === "unpaid"
+                ? "Semua aman. Tidak ada yang ngutang."
+                : "Belum ada sejarah pelunasan."}
+            </p>
+            {activeTab === "unpaid" && (
+              <button
+                onClick={() => setShowForm(true)}
+                className="text-[10px] bg-slate-800 text-slate-300 border border-slate-700 px-6 py-2 rounded-xl hover:text-white hover:border-cyber-blue hover:bg-slate-700 transition flex items-center gap-2"
+              >
+                📕 MULAI CATAT
+              </button>
+            )}
           </div>
-          <p className="text-xs text-slate-500 font-mono mb-4">
-            {activeTab === "unpaid"
-              ? "Semua aman. Tidak ada yang ngutang."
-              : "Belum ada sejarah pelunasan."}
-          </p>
-          {activeTab === "unpaid" && (
-            <button
-              onClick={() => setShowForm(true)}
-              className="text-[10px] bg-slate-800 text-slate-300 border border-slate-700 px-6 py-2 rounded-xl hover:text-white hover:border-cyber-blue hover:bg-slate-700 transition flex items-center gap-2"
-            >
-              📕 MULAI CATAT
-            </button>
-          )}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="mb-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      {renderHeader()}
+    <div
+      className={`glass-panel p-4 rounded-2xl border relative transition-colors duration-500 min-h-[150px] ${
+        activeTab === "paid" ? "border-emerald-500/30" : "border-red-500/30"
+      }`}
+    >
+      <div className="mb-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        {renderHeader()}
 
-      <div
-        className={`glass-panel p-4 rounded-2xl border relative transition-colors duration-500 min-h-[150px] ${
-          activeTab === "paid" ? "border-emerald-500/30" : "border-red-500/30"
-        }`}
-      >
         {/* LOADING SKELETON (Muncul saat ganti tab) */}
         {loading && (
           <div className="space-y-3 animate-pulse">
